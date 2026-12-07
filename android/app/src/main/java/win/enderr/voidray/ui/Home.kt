@@ -443,23 +443,43 @@ fun GroupTitle(text: String) {
     Text(text, color = p.muted, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 6.dp, top = 18.dp, bottom = 8.dp))
 }
 
-/** Segmented choice, e.g. Auto / Dark / Light. */
+/**
+ * Segmented choice, e.g. Auto / Dark / Light. The dark thumb slides behind the labels
+ * to the new choice (like the PC app) instead of jumping.
+ */
 @Composable
 fun Segmented(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
     val p = LocalPalette.current
-    Row(Modifier.fillMaxWidth().clip(CircleShape).background(p.surface).padding(4.dp)) {
-        for ((value, label) in options) {
-            val on = value == selected
-            Box(
-                Modifier
-                    .weight(1f)
-                    .height(40.dp)
-                    .clip(CircleShape)
-                    .background(if (on) p.solid else Color.Transparent)
-                    .clickable { onSelect(value) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(label, color = if (on) p.onSolid else p.ink2, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    val index = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+    val slide by animateFloatAsState(
+        targetValue = index.toFloat(),
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f),
+        label = "segThumb",
+    )
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(CircleShape).background(p.surface).padding(4.dp)) {
+        val cell = maxWidth / options.size
+        Box(
+            Modifier
+                .offset { IntOffset((cell.toPx() * slide).roundToInt(), 0) }
+                .width(cell)
+                .height(40.dp)
+                .clip(CircleShape)
+                .background(p.solid),
+        )
+        Row(Modifier.fillMaxWidth()) {
+            options.forEachIndexed { i, (value, label) ->
+                // Each label turns light as the thumb passes under it.
+                val cover = (1f - kotlin.math.abs(slide - i)).coerceIn(0f, 1f)
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .clip(CircleShape)
+                        .clickable { onSelect(value) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(label, color = lerp(p.ink2, p.onSolid, cover), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
             }
         }
     }
