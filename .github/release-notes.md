@@ -9,5 +9,10 @@
 
 ## What's new
 
-- **Windows: no more `VoidRay-win-x64.exe.old` after an update.** The previous version is now deleted automatically once it has finished closing (it used to stay next to the app because Windows still had it locked for a moment). The one left by your last update is removed too when 1.5.8 starts.
-- Android: no change since 1.5.2.
+- **Faster browsing on both apps:** HTTP/3 (QUIC) is no longer sent through the tunnel, where it was slower than regular HTTPS. Browsers, YouTube and apps switch to HTTPS right away. Games aren't affected.
+- **Android: DNS over HTTPS.** Lookups go through one kept-alive encrypted connection instead of one exchange per request: pages start loading sooner.
+- **Android: the theme and language switches slide** to the new choice, like on PC.
+- **Updated engines:** Xray 26.11.9 on Windows (26.12.2 build on Android) and sing-box 1.14.8.
+- **Security:**
+  - On Windows, the engines are now pinned versions, and each download is checked against its SHA-256 fingerprint before it is installed.
+  - Updated components with known vulnerabilities (zip extraction, cookie encryption, URL parsing).

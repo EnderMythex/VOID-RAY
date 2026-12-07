@@ -15,8 +15,8 @@ on:
 env:
   VERSION: ${{ inputs.version || github.ref_name }}
   # Same pinned Xray core as the Android workflow (16 KB page aligned).
-  LIBV2RAY_VERSION: v26.10.31
-  LIBV2RAY_SHA256: 2efdf731b1ed624eb1cb0d5a4d0aa95c0672e89f9702226d1ba2dc90308630b6
+  LIBV2RAY_VERSION: v26.12.2
+  LIBV2RAY_SHA256: dbee918663f4f84d647de39858a0432af0d0f06de8df52145fe4c60e5fd2d9c2
 
 permissions:
   contents: write

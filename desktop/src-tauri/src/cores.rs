@@ -11,7 +11,27 @@ use std::time::{Duration, Instant};
 use crate::settings::core_dir;
 use crate::system::hidden_command;
 
-pub const SING_BOX_VERSION: &str = "1.14.2";
+/// Pinned core versions. Each archive is checked against its SHA-256 before it is
+/// unpacked, since the cores run with the app's rights (administrator in TUN mode).
+pub const XRAY_VERSION: &str = "26.11.9";
+pub const SING_BOX_VERSION: &str = "1.14.8";
+
+/// (archive, sha256) for this PC's architecture.
+fn xray_asset() -> (&'static str, &'static str) {
+    match std::env::consts::ARCH {
+        "aarch64" => ("Xray-windows-arm64-v8a.zip", "9fdd48ff890e54ffdc37f92df9037c940fe4d4f914755b70cc644b97e9678a83"),
+        "x86" => ("Xray-windows-32.zip", "a5b6d456688612b678d2d528626d192972c96e645ae4e1e7fbb2566421f60bce"),
+        _ => ("Xray-windows-64.zip", "1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d"),
+    }
+}
+
+fn sing_box_asset() -> (&'static str, &'static str) {
+    match std::env::consts::ARCH {
+        "aarch64" => ("arm64", "20dbd31f7e016162159dc2028fb23ca48ac083ad71b7b99d881283093b5b3e9a"),
+        "x86" => ("386", "c4ef1f4679e9fd7f560da2f6fbe2df729853572808e43013ec89888b4b77e743"),
+        _ => ("amd64", "2d92eebbfe43cba7830eabac506309a97bf7ba6b2e8ba54543dc49baf3fb84f6"),
+    }
+}
 
 type LogFn = Arc<dyn Fn(String) + Send + Sync>;
 type CrashFn = Arc<dyn Fn() + Send + Sync>;
@@ -225,16 +245,25 @@ fn exe_name(base: &str) -> String {
     if cfg!(windows) { format!("{base}.exe") } else { base.to_string() }
 }
 
+/// An xray.exe placed by hand next to VoidRay.exe wins; otherwise the managed copy in
+/// %AppData%, only when it is the pinned version.
 pub fn find_xray() -> Option<PathBuf> {
     let name = exe_name("xray");
-    let here = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
-    let mut candidates = Vec::new();
-    if let Some(dir) = here {
-        candidates.push(dir.join("core").join(&name));
-        candidates.push(dir.join(&name));
+    if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)) {
+        if let Some(p) = [dir.join("core").join(&name), dir.join(&name)].into_iter().find(|p| p.exists()) {
+            return Some(p);
+        }
     }
-    candidates.push(core_dir().join(&name));
-    candidates.into_iter().find(|p| p.exists())
+    let managed = core_dir().join(&name);
+    (managed.exists() && installed("xray", XRAY_VERSION)).then_some(managed)
+}
+
+fn version_file(core: &str) -> PathBuf {
+    core_dir().join(format!("{core}.version"))
+}
+
+fn installed(core: &str, version: &str) -> bool {
+    fs::read_to_string(version_file(core)).map(|v| v.trim() == version).unwrap_or(false)
 }
 
 async fn download(url: &str) -> Result<Vec<u8>, String> {
@@ -253,15 +282,41 @@ async fn download(url: &str) -> Result<Vec<u8>, String> {
     Ok(res.bytes().await.map_err(|e| e.to_string())?.to_vec())
 }
 
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Downloads an archive, checks its SHA-256, then unpacks it into the core folder
+/// (after ending any copy of the old core still running from there).
+async fn install(url: String, sha256: &'static str, core: &'static str, version: &'static str) -> Result<(), String> {
+    let bytes = download(&url).await?;
+    let got = sha256_hex(&bytes);
+    if got != sha256 {
+        return Err(format!("{core} : empreinte SHA-256 inattendue ({got}), archive refusée."));
+    }
+    let dir = core_dir();
+    tokio::task::spawn_blocking(move || {
+        lifetime::kill_leftovers();
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        unzip_flat(&bytes, &dir)?;
+        fs::write(version_file(core), version).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Extracts every file of the archive (flattening folders) into `dir`.
 fn unzip_flat(bytes: &[u8], dir: &Path) -> Result<(), String> {
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
-        if entry.is_dir() {
+        if !entry.is_file() {
             continue;
         }
-        let Some(name) = Path::new(entry.name()).file_name().map(|n| n.to_owned()) else { continue };
+        // Only the file name is kept: no folders, so no path can leave `dir`.
+        let name = entry.name().map_err(|e| e.to_string())?.into_owned();
+        let Some(name) = Path::new(&name).file_name().map(|n| n.to_owned()) else { continue };
         let mut out = fs::File::create(dir.join(name)).map_err(|e| e.to_string())?;
         std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
     }
@@ -272,42 +327,29 @@ pub async fn ensure_xray(log: &LogFn) -> Result<PathBuf, String> {
     if let Some(p) = find_xray() {
         return Ok(p);
     }
-    let asset = match std::env::consts::ARCH {
-        "aarch64" => "Xray-windows-arm64-v8a.zip",
-        "x86" => "Xray-windows-32.zip",
-        _ => "Xray-windows-64.zip",
-    };
-    log(format!("Moteur Xray absent, téléchargement de {asset}…"));
-    let bytes = download(&format!("https://github.com/XTLS/Xray-core/releases/latest/download/{asset}")).await?;
-    let dir = core_dir();
-    tokio::task::spawn_blocking(move || unzip_flat(&bytes, &dir)).await.map_err(|e| e.to_string())??;
+    let (asset, sha256) = xray_asset();
+    log(format!("Installation du moteur Xray {XRAY_VERSION} ({asset})…"));
+    let url = format!("https://github.com/XTLS/Xray-core/releases/download/v{XRAY_VERSION}/{asset}");
+    install(url, sha256, "xray", XRAY_VERSION).await?;
     log("Moteur Xray installé.".into());
     find_xray().ok_or_else(|| "xray.exe introuvable après l'installation.".into())
 }
 
 pub async fn ensure_sing_box(log: &LogFn) -> Result<PathBuf, String> {
     let exe = core_dir().join(exe_name("sing-box"));
-    let version_file = core_dir().join("sing-box.version");
-    if exe.exists() && fs::read_to_string(&version_file).map(|v| v.trim() == SING_BOX_VERSION).unwrap_or(false) {
+    if exe.exists() && installed("sing-box", SING_BOX_VERSION) {
         return Ok(exe);
     }
-    let arch = match std::env::consts::ARCH {
-        "aarch64" => "arm64",
-        "x86" => "386",
-        _ => "amd64",
-    };
-    log(format!("Moteur TUN absent, téléchargement de sing-box {SING_BOX_VERSION} ({arch})…"));
+    let (arch, sha256) = sing_box_asset();
+    log(format!("Installation du moteur TUN sing-box {SING_BOX_VERSION} ({arch})…"));
     let url = format!(
         "https://github.com/SagerNet/sing-box/releases/download/v{v}/sing-box-{v}-windows-{arch}.zip",
         v = SING_BOX_VERSION
     );
-    let bytes = download(&url).await?;
-    let dir = core_dir();
-    tokio::task::spawn_blocking(move || unzip_flat(&bytes, &dir)).await.map_err(|e| e.to_string())??;
+    install(url, sha256, "sing-box", SING_BOX_VERSION).await?;
     if !exe.exists() {
         return Err("sing-box.exe introuvable dans l'archive.".into());
     }
-    let _ = fs::write(&version_file, SING_BOX_VERSION);
     log("Moteur TUN installé.".into());
     Ok(exe)
 }

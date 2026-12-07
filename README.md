@@ -108,7 +108,7 @@ Requirements: Android SDK and JDK 17.
 
 ```bash
 curl -L -o android/app/libs/libv2ray.aar \
-  https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.10.31/libv2ray.aar
+  https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.12.2/libv2ray.aar
 cd android
 ./gradlew assembleGithubRelease   # APKs for GitHub releases (with the built-in updater)
 ./gradlew bundlePlayRelease       # Android App Bundle for Google Play (no self-update)

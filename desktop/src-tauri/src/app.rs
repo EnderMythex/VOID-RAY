@@ -170,7 +170,7 @@ pub struct Core {
 pub type Shared = Arc<Core>;
 
 fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
+    crate::settings::now_ms()
 }
 
 impl Core {
@@ -281,7 +281,7 @@ impl Core {
     }
 
     pub fn log(&self, line: String) {
-        let stamped = format!("{}  {line}", chrono::Local::now().format("%H:%M:%S"));
+        let stamped = format!("{}  {line}", crate::settings::clock());
         self.with(|i| {
             i.logs.push_back(stamped.clone());
             while i.logs.len() > 500 {

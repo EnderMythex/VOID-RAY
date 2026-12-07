@@ -249,6 +249,9 @@ pub fn tun_config(socks_port: u16, interface: &str) -> String {
             "rules": [
                 {"action": "sniff"},
                 {"protocol": "dns", "action": "hijack-dns"},
+                // QUIC (HTTP/3) carried inside the tunnel's TCP stream is slower than plain
+                // HTTPS: refusing it makes browsers and apps switch to TCP straight away.
+                {"network": "udp", "port": 443, "action": "reject"},
                 {"process_name": own, "action": "route", "outbound": "direct"},
                 {"ip_is_private": true, "action": "route", "outbound": "direct"}
             ],

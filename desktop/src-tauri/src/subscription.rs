@@ -86,7 +86,7 @@ pub async fn fetch(url: &str) -> Result<(Subscription, Vec<String>), FetchError>
 }
 
 fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
+    crate::settings::now_ms()
 }
 
 fn merge(mut target: Subscription, other: &Subscription) -> Subscription {
@@ -270,7 +270,7 @@ async fn read_info_endpoint(url: &str, info: &mut Subscription) {
     if info.expire.is_none() {
         info.expire = match root.get("expire").or_else(|| root.get("expiresAt")) {
             Some(Value::Number(n)) => n.as_i64().filter(|v| *v > 0),
-            Some(Value::String(t)) => chrono::DateTime::parse_from_rfc3339(t).ok().map(|d| d.timestamp()),
+            Some(Value::String(t)) => time::OffsetDateTime::parse(t, &time::format_description::well_known::Rfc3339).ok().map(|d| d.unix_timestamp()),
             _ => None,
         };
     }

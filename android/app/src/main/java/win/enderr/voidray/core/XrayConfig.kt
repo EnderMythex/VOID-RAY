@@ -63,7 +63,9 @@ object XrayConfig {
         // DNS: queries reaching the TUN are answered by Xray, resolved through the proxy.
         root.put(
             "dns", JSONObject()
-                .put("servers", JSONArray().put("1.1.1.1").put("8.8.8.8"))
+                // DNS over HTTPS keeps one connection open through the tunnel instead of
+                // sending every lookup as its own UDP exchange to the server.
+                .put("servers", JSONArray().put("https://1.1.1.1/dns-query").put("https://8.8.8.8/dns-query"))
                 .put("queryStrategy", "UseIPv4"),
         )
         val outbounds = root.getJSONArray("outbounds")
@@ -71,6 +73,8 @@ object XrayConfig {
         if (!hasDnsOut) outbounds.put(JSONObject().put("tag", "dns-out").put("protocol", "dns"))
         if ((0 until outbounds.length()).none { outbounds.optJSONObject(it)?.optString("tag") == "direct" })
             outbounds.put(JSONObject().put("tag", "direct").put("protocol", "freedom"))
+        if ((0 until outbounds.length()).none { outbounds.optJSONObject(it)?.optString("tag") == "block" })
+            outbounds.put(JSONObject().put("tag", "block").put("protocol", "blackhole"))
 
         val routing = root.optJSONObject("routing") ?: JSONObject().put("domainStrategy", "AsIs")
         val rules = JSONArray()
@@ -79,6 +83,12 @@ object XrayConfig {
                     .put("port", "53").put("outboundTag", "dns-out"),
             )
             .put(JSONObject().put("type", "field").put("ip", JSONArray(privateRanges)).put("outboundTag", "direct"))
+            // QUIC (HTTP/3) inside the tunnel's TCP stream is slower than plain HTTPS:
+            // dropping it makes browsers and apps switch to TCP straight away.
+            .put(
+                JSONObject().put("type", "field").put("inboundTag", JSONArray().put("tun"))
+                    .put("network", "udp").put("port", "443").put("outboundTag", "block"),
+            )
         routing.optJSONArray("rules")?.let { existing -> for (i in 0 until existing.length()) rules.put(existing.get(i)) }
         routing.put("rules", rules)
         root.put("routing", routing)

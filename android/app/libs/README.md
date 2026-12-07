@@ -4,4 +4,4 @@ https://github.com/2dust/AndroidLibXrayLite (see `LIBV2RAY_VERSION` in
 Play requires). For a local build:
 
     curl -L -o android/app/libs/libv2ray.aar \
-      https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.10.31/libv2ray.aar
+      https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.12.2/libv2ray.aar

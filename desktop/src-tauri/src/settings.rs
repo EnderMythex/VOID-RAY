@@ -98,7 +98,7 @@ impl Settings {
 
 /// Keeps one usage point every 10 minutes (or when the counter moves), for 16 days.
 pub fn record_usage(history: &mut Vec<[i64; 2]>, used: i64) {
-    let now = chrono::Utc::now().timestamp_millis();
+    let now = now_ms();
     if let Some(last) = history.last() {
         if now - last[0] < 600_000 && last[1] == used {
             return;
@@ -111,4 +111,15 @@ pub fn record_usage(history: &mut Vec<[i64; 2]>, used: i64) {
         let extra = history.len() - 400;
         history.drain(..extra);
     }
+}
+
+/// Milliseconds since the Unix epoch.
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+/// Local time of day as HH:MM:SS, for the log.
+pub fn clock() -> String {
+    let now = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+    format!("{:02}:{:02}:{:02}", now.hour(), now.minute(), now.second())
 }
